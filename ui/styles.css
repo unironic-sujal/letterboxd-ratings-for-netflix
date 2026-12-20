@@ -66,9 +66,16 @@ a[data-uia^="titleId-"] .kym-badge {
   z-index: 3;
 }
 
+/* Top 10 tiles: the narrow poster's bottom edge carries "Recently Added" */
+a[data-uia="ranked-card"] .kym-badge {
+  top: 6px;
+  bottom: auto;
+}
+
 /* In Netflix's hover preview and details pop-up: top-left of the video,
    clear of the title logo and the mute / age-rating controls at the bottom */
-.previewModal--container .kym-badge {
+.previewModal--container .kym-badge,
+[data-uia^="modal-motion-container-"] .kym-badge {
   top: 12px;
   bottom: auto;
   inset-inline-start: 12px;

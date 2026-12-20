@@ -6,6 +6,10 @@
  *     <a href="/watch/70131314?tctx=…" aria-label="Inception">
  *       <div class="boxart-container"> <img class="boxart-image">
  *
+ * Current member home (2026 redesign):
+ *   <a href="/browse?jbv=70131314" aria-label="Inception" data-uia="standard-card">
+ *     <div> <img>
+ *
  * Catalogue pages shown to logged-out visitors:
  *   <a href="…/title/70131314" data-uia="titleId-70131314" aria-label="Go to Inception">
  *
@@ -30,8 +34,10 @@ window.addEventListener("unhandledrejection", (event) => {
 (() => {
   const KEY_ATTR = "lbnfKey"; // host.dataset.lbnfKey = video id being shown
   const STATE_ATTR = "lbnfState";
-  const CARD_SEL = '.title-card, a[data-uia^="titleId-"]';
-  const PREVIEW_SEL = ".previewModal--container";
+  const CARD_SEL = '.title-card, a[data-uia^="titleId-"], a[data-uia$="-card"][href*="jbv="]';
+  // Hover preview / "More info" pop-up: classes in the older layout,
+  // data-uia="modal-motion-container-MINI_MODAL | …DETAIL_MODAL" now
+  const PREVIEW_SEL = '.previewModal--container, [data-uia^="modal-motion-container-"]';
   let dead = false;
 
   // ── Settings ────────────────────────────────────────────────────────────
@@ -124,6 +130,16 @@ window.addEventListener("unhandledrejection", (event) => {
   // ── Card discovery ──────────────────────────────────────────────────────
 
   function describeCard(card) {
+    // Current member home (2026): <a href="/browse?jbv=82134625" aria-label="…"
+    //   data-uia="standard-card | progress-card | ranked-card"> … <div><img>
+    if (card.matches('a[href*="jbv="]')) {
+      let id = null;
+      try { id = new URL(card.getAttribute("href"), location.origin).searchParams.get("jbv"); } catch { /* bad href */ }
+      const img = card.querySelector("img");
+      if (!/^\d+$/.test(id ?? "") || !img?.parentElement) return null;
+      return { card, host: img.parentElement, id, title: (card.getAttribute("aria-label") ?? "").trim() };
+    }
+
     // Logged-out catalogue card: the link itself, the artwork in its first child
     if (card.matches('a[data-uia^="titleId-"]')) {
       const id = card.dataset.uia.slice("titleId-".length);
@@ -206,13 +222,49 @@ window.addEventListener("unhandledrejection", (event) => {
     return ratingById.get(info.id);
   }
 
+  // ── Title data from hook.js (video id → movie/show, year, title) ───────
+
+  const pageMeta = new Map();
+  const metaWaiters = new Map(); // id → [resolve]
+
+  window.addEventListener("message", (e) => {
+    if (e.source !== window || e.data?.source !== "lbnf-hook" || !Array.isArray(e.data.items)) return;
+    for (const it of e.data.items) {
+      if (typeof it?.id !== "string") continue;
+      pageMeta.set(it.id, it);
+      metaWaiters.get(it.id)?.forEach((resolve) => resolve(it));
+      metaWaiters.delete(it.id);
+    }
+  });
+  window.postMessage({ source: "lbnf-content", type: "replay" }, location.origin);
+
+  /** The page's data for this title, or null if it doesn't arrive in time. */
+  function waitForMeta(id, ms) {
+    if (pageMeta.has(id)) return Promise.resolve(pageMeta.get(id));
+    return new Promise((resolve) => {
+      const list = metaWaiters.get(id) ?? [];
+      list.push(resolve);
+      metaWaiters.set(id, list);
+      setTimeout(() => resolve(pageMeta.get(id) ?? null), ms);
+    });
+  }
+
   async function lookupRating({ id, title }) {
+    // Logged-in pages say what each tile is: shows need no lookup at all
+    const m = await waitForMeta(id, 1500);
+    if (m?.type === "Show") return null;
+
     const cacheKey = `id:${id}`;
     const cached = await msg({ type: "GET_CACHED", cacheKey });
     if (cached?.hit) return cached.data;
     if (dead) return undefined;
 
-    const res = await msg({ type: "GET_RATING", cacheKey, id, title });
+    const res = await msg({
+      type: "GET_RATING", cacheKey, id,
+      title: m?.title || title,
+      year: m?.year ?? null,
+      kind: m?.type ?? null,
+    });
     if (!res?.success) return undefined;
     return res.data;
   }
@@ -321,7 +373,7 @@ window.addEventListener("unhandledrejection", (event) => {
     const gap = 8;
     let top = b.top - r.height - gap;
     if (top < gap) top = b.bottom + gap;
-    const left = Math.min(Math.max(gap, b.left), window.innerWidth - r.width - gap);
+    const left = Math.min(Math.max(gap, b.left), document.documentElement.clientWidth - r.width - gap); // excludes the scrollbar
     hc.style.top  = `${top}px`;
     hc.style.left = `${left}px`;
     requestAnimationFrame(() => hc.classList.add("kym-hover-card-visible"));
@@ -348,7 +400,7 @@ window.addEventListener("unhandledrejection", (event) => {
     const fromLink = [...preview.querySelectorAll('a[href*="/watch/"], a[href*="/title/"]')]
       .map((a) => idFromHref(a.getAttribute("href"))).find(Boolean);
     if (fromLink) return fromLink;
-    if (preview.classList.contains("detail-modal")) {
+    if (preview.classList.contains("detail-modal") || /DETAIL/.test(preview.dataset.uia ?? "")) {
       const jbv = new URLSearchParams(location.search).get("jbv");
       if (jbv && /^\d+$/.test(jbv)) return jbv;
     }
@@ -357,7 +409,7 @@ window.addEventListener("unhandledrejection", (event) => {
 
   function decoratePreviews() {
     for (const preview of document.querySelectorAll(PREVIEW_SEL)) {
-      const host = preview.querySelector(".previewModal--player_container")
+      const host = preview.querySelector('.previewModal--player_container, [data-uia="previewModal--player_container"]')
         ?? preview.querySelector(".previewModal--boxart")?.parentElement;
       if (!host) continue;
       preview.querySelectorAll(".kym-badge").forEach((b) => { if (b.parentElement !== host) b.remove(); });
