@@ -3,7 +3,7 @@
   "name": "Letterboxd Ratings for Netflix",
   "version": "1.0.0",
   "description": "See Letterboxd ratings on every Netflix movie. Color-coded badges, hover details, rating filter — no account needed.",
-  "minimum_chrome_version": "105",
+  "minimum_chrome_version": "111",
   "icons": {
     "16": "icons/icon16.png",
     "48": "icons/icon48.png",
@@ -22,6 +22,16 @@
     "type": "module"
   },
   "content_scripts": [
+    {
+      "matches": [
+        "https://www.netflix.com/*"
+      ],
+      "js": [
+        "content/hook.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
     {
       "matches": [
         "https://www.netflix.com/*"

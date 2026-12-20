@@ -46,14 +46,17 @@ A Chrome extension that overlays **Letterboxd community ratings** on every movie
 Netflix page loads
         ↓
 content.js finds the tiles (IntersectionObserver + MutationObserver):
-  • .title-card with a /watch/{id} link        (logged in)
+  • a[data-uia="standard-card | progress-card | ranked-card"]
+    linking to /browse?jbv={id}               (logged in, current layout)
+  • .title-card with a /watch/{id} link        (logged in, older layout)
   • a[data-uia="titleId-{id}"] /title/{id}     (catalogue pages, logged out)
         ↓
-Background worker checks the local cache
-        ↓ (cache miss)
-Netflix's public title page (netflix.com/title/{id}, fetched without
-cookies) → movie or series, title, release year
-        ↓ (movies only)
+Movie or series + release year:
+  • logged in: hook.js reads them from the data Netflix's page already
+    has (its GraphQL cache and responses) — series are skipped at once
+  • otherwise: the public title page (netflix.com/title/{id}, fetched
+    without cookies)
+        ↓ (movies only, cache miss)
 TMDB search: same title + same year (±1 for festival dating) → TMDB id
         ↓
 Letterboxd film pages tried by slug (title, title-year…) and accepted only
@@ -80,6 +83,7 @@ letterboxd ratings for Netflix/
 │   ├── letterboxd.js     # TMDB match + Letterboxd page lookup
 │   └── cache.js          # chrome.storage.local TTL wrapper
 ├── content/
+│   ├── hook.js           # Runs in the page: movie/series + year from Netflix's data
 │   └── content.js        # Finds tiles, adds badges + hover card
 ├── ui/
 │   └── styles.css        # Badge + hover card styles
@@ -109,7 +113,7 @@ letterboxd ratings for Netflix/
 
 ## Privacy
 
-This extension does not collect any personal data. All processing happens locally in your browser. To tell movies from series and find their year it reads Netflix's public title pages, fetched without your cookies; it never reads your account, profiles or viewing history. Ratings are fetched from letterboxd.com and the TMDB API (api.tmdb.org / api.themoviedb.org); only movie titles and years are sent. See [PRIVACY.md](PRIVACY.md).
+This extension does not collect any personal data. All processing happens locally in your browser. To tell movies from series and find their year it reads the catalogue data Netflix's page already has (title id, movie or series, release year, title), or Netflix's public title pages fetched without your cookies; it never reads or stores your account, profiles or viewing history. Ratings are fetched from letterboxd.com and the TMDB API (api.tmdb.org / api.themoviedb.org); only movie titles and years are sent. See [PRIVACY.md](PRIVACY.md).
 
 ---
 

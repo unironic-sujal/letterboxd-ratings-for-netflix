@@ -6,7 +6,8 @@
  * Messages:
  *   { type: "GET_CACHED", cacheKey }
  *     → { hit: boolean, data: RatingResult|null }
- *   { type: "GET_RATING", cacheKey, id, title }
+ *   { type: "GET_RATING", cacheKey, id, title, year?, kind? }
+ *     year / kind ("Movie" | "Show"): from the page's own data when logged in
  *     id: Netflix video id. Its public title page says whether it is a movie
  *     and gives the year; title (from the card) is used if that page can't
  *     be read.
@@ -62,11 +63,14 @@ async function handleGetRating(req) {
   if (!inFlight.has(cacheKey)) {
     const p = (async () => {
       // Throws on network errors / rate limiting → nothing is cached, retried later
-      const meta = req.id ? await getNetflixMeta(req.id) : null;
+      // Logged-in pages give type and year (req.kind, req.year); otherwise
+      // read them from the title's public page
+      const known = req.kind === "Movie" && req.year;
+      const meta = known || req.kind === "Show" || !req.id ? null : await getNetflixMeta(req.id);
       let result = null;
-      if (meta?.type === "Movie" || (!meta && req.title)) {
-        const title = meta?.title || req.title;
-        const year = meta?.year ?? null;
+      if (known || meta?.type === "Movie" || (!meta && req.kind !== "Show" && req.title)) {
+        const title = (known ? req.title : meta?.title) || req.title;
+        const year = known ? req.year : meta?.year ?? null;
         console.log(`[LB-NF] Fetching "${title}" (year=${year}, id=${req.id})`);
         result = await fetchLetterboxdRating({ title, year });
       }
